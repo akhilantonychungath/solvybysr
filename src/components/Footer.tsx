@@ -34,6 +34,9 @@ export function Footer({ onNavigate }: FooterProps) {
               <button type="button" onClick={() => go('about')} className="hover:text-white transition-colors">
                 About Surya Ravindran
               </button>
+              <button type="button" onClick={() => go('contact')} className="hover:text-white transition-colors">
+                Contact &amp; Collaborations
+              </button>
               <button type="button" onClick={() => go('bookings')} className="hover:text-white transition-colors">
                 Traveler Bookings
               </button>

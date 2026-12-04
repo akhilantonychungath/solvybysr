@@ -143,6 +143,25 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll(['name', 'email', 'topic', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'email', 'phone', 'instagramHandle', 'topic',
+          'message', 'userId', 'adminNotes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        (!('instagramHandle' in data) || (data.instagramHandle is string && data.instagramHandle.size() <= 60)) &&
+        data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 80 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 1500 &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500)) &&
+        data.status in ['new', 'in_progress', 'resolved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function getParentTour(tourId) {
       return get(/databases/$(database)/documents/tours/$(tourId)).data;
     }
@@ -297,6 +316,42 @@ service cloud.firestore {
 
       allow delete: if isBootstrapAdmin() &&
         isValidId(adminId);
+    }
+
+    // =========================================================================
+    // Collection: /contacts/{contactId}
+    // =========================================================================
+
+    match /contacts/{contactId} {
+      // Strict PII isolation: only verified admins can read or triage inquiries
+      allow get: if isValidId(contactId) && isAdmin();
+
+      allow list: if isBootstrapAdmin();
+
+      // Visitors and signed-in travelers can submit validated contact inquiries
+      allow create: if isValidId(contactId) &&
+        isValidContactInquiry(incoming()) &&
+        incoming().status == 'new' &&
+        !('adminNotes' in incoming()) &&
+        (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(contactId) &&
+        isValidContactInquiry(incoming()) &&
+        isAdmin() &&
+        incoming().name == existing().name &&
+        incoming().email == existing().email &&
+        incoming().topic == existing().topic &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(contactId) &&
+        isAdmin();
     }
   }
 }

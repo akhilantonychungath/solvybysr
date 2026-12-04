@@ -3,6 +3,7 @@ import {
   Check,
   Database,
   Edit3,
+  ExternalLink,
   LogOut,
   Plus,
   ShieldAlert,
@@ -30,6 +31,8 @@ import {
   type AppView,
   type Booking,
   type BookingStatus,
+  type ContactInquiry,
+  type ContactStatus,
   type Tour,
   type TourFormData,
 } from '../types';
@@ -40,6 +43,8 @@ interface AdminDashboardPageProps {
   tours: Tour[];
   liveToursCount: number;
   bookings: Booking[];
+  contacts: ContactInquiry[];
+  contactsError: string | null;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onSeedStarterTours: () => Promise<void>;
@@ -78,13 +83,16 @@ export function AdminDashboardPage({
   tours,
   liveToursCount,
   bookings,
+  contacts,
+  contactsError,
   onSignIn,
   onSignOut,
   onSeedStarterTours,
   onNavigate,
 }: AdminDashboardPageProps) {
-  const [activeTab, setActiveTab] = useState<'tours' | 'bookings'>('tours');
+  const [activeTab, setActiveTab] = useState<'tours' | 'bookings' | 'contacts'>('tours');
   const [bookingFilter, setBookingFilter] = useState<'all' | BookingStatus>('all');
+  const [contactFilter, setContactFilter] = useState<'all' | ContactStatus>('all');
   const [editingTourId, setEditingTourId] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [formData, setFormData] = useState<TourFormData>(EMPTY_TOUR_FORM);
@@ -93,8 +101,10 @@ export function AdminDashboardPage({
   const [savingTour, setSavingTour] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>({});
+  const [contactNoteDrafts, setContactNoteDrafts] = useState<Record<string, string>>({});
   const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -104,18 +114,25 @@ export function AdminDashboardPage({
     const pendingBookings = bookings.filter((b) => b.status === 'pending').length;
     const confirmedBookings = bookings.filter((b) => b.status === 'confirmed');
     const confirmedRevenue = confirmedBookings.reduce((sum, b) => sum + b.totalPriceInr, 0);
+    const newContacts = contacts.filter((c) => c.status === 'new').length;
     return {
       activeTrips,
       totalBookings: bookings.length,
       pendingBookings,
       confirmedRevenue,
+      newContacts,
     };
-  }, [tours, bookings]);
+  }, [tours, bookings, contacts]);
 
   const filteredBookings = useMemo(() => {
     if (bookingFilter === 'all') return bookings;
     return bookings.filter((b) => b.status === bookingFilter);
   }, [bookings, bookingFilter]);
+
+  const filteredContacts = useMemo(() => {
+    if (contactFilter === 'all') return contacts;
+    return contacts.filter((c) => c.status === contactFilter);
+  }, [contacts, contactFilter]);
 
   const openNewTourEditor = () => {
     setEditingTourId(null);
@@ -356,6 +373,58 @@ export function AdminDashboardPage({
     }
   };
 
+  const handleContactUpdate = async (inquiry: ContactInquiry, nextStatus: ContactStatus) => {
+    setActionBusyId(inquiry.id);
+    setBannerMsg(null);
+    const noteText = (contactNoteDrafts[inquiry.id] ?? inquiry.adminNotes ?? '')
+      .trim()
+      .slice(0, FIELD_LIMITS.notesMax);
+
+    try {
+      const updatePayload: Record<string, unknown> = {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      };
+      if (noteText) {
+        updatePayload.adminNotes = noteText;
+      }
+      await updateDoc(doc(db, 'contacts', inquiry.id), updatePayload);
+      setBannerMsg({
+        type: 'success',
+        text: `Inquiry from ${inquiry.name} marked as ${nextStatus.replace('_', ' ')}.`,
+      });
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `contacts/${inquiry.id}`);
+      } catch {
+        setBannerMsg({
+          type: 'error',
+          text: 'Could not update inquiry. Ensure /contacts Firestore rules are published.',
+        });
+      }
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDeleteContact = async (contactId: string) => {
+    setActionBusyId(contactId);
+    setBannerMsg(null);
+    try {
+      await deleteDoc(doc(db, 'contacts', contactId));
+      setConfirmDeleteContactId(null);
+      setBannerMsg({ type: 'success', text: 'Contact inquiry removed from Firestore.' });
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `contacts/${contactId}`);
+      } catch {
+        setBannerMsg({ type: 'error', text: 'Failed to delete contact inquiry.' });
+      }
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
   // Unauthenticated Gate
   if (!user) {
     return (
@@ -437,6 +506,15 @@ export function AdminDashboardPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="https://console.firebase.google.com/project/level-bulwark-g4cnq/firestore"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 text-xs font-medium border border-white/25 text-[#D8C298] hover:bg-white/10 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <span>Firebase Console</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
             <button
               type="button"
               onClick={openNewTourEditor}
@@ -547,6 +625,20 @@ export function AdminDashboardPage({
             >
               Traveler Bookings ({bookings.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'contacts'}
+              onClick={() => setActiveTab('contacts')}
+              className={`px-5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                activeTab === 'contacts'
+                  ? 'bg-[#121614] text-white'
+                  : 'text-[#525C57] hover:text-[#121614]'
+              }`}
+            >
+              Contact Inquiries ({contacts.length}
+              {metrics.newContacts > 0 ? ` · ${metrics.newContacts} new` : ''})
+            </button>
           </div>
 
           {activeTab === 'bookings' && (
@@ -563,6 +655,25 @@ export function AdminDashboardPage({
                   }`}
                 >
                   {status}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeTab === 'contacts' && (
+            <div className="inline-flex p-1 bg-[#EFEFEF]">
+              {(['all', 'new', 'in_progress', 'resolved'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setContactFilter(status)}
+                  className={`px-3.5 py-2 text-xs font-medium capitalize transition-colors ${
+                    contactFilter === status
+                      ? 'bg-white text-[#121614]'
+                      : 'text-[#525C57] hover:text-[#121614]'
+                  }`}
+                >
+                  {status.replace('_', ' ')}
                 </button>
               ))}
             </div>
@@ -1096,6 +1207,155 @@ export function AdminDashboardPage({
                           className="px-4 py-2 text-xs font-semibold border border-[#DCE0DC] text-[#121614] hover:bg-[#F2F3F1] disabled:opacity-50"
                         >
                           Save Note
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+        {/* TAB 3: CONTACT INQUIRIES MANAGEMENT */}
+        {activeTab === 'contacts' && (
+          <div className="space-y-4">
+            {contactsError && (
+              <div className="bg-[#FEF2F2] border border-[#FECACA] p-5 text-xs text-[#9F2A2A] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="font-semibold mb-1">
+                    Firestore /contacts collection requires updated rules
+                  </p>
+                  <p>
+                    Publish the updated <code className="font-mono">firestore.rules</code> in Firebase Console for project <code className="font-mono">level-bulwark-g4cnq</code> ({contactsError}).
+                  </p>
+                </div>
+                <a
+                  href="https://console.firebase.google.com/project/level-bulwark-g4cnq/firestore/rules"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 text-xs font-semibold bg-[#9F2A2A] text-white whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+                >
+                  <span>Open Firestore Rules</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+
+            {filteredContacts.length === 0 ? (
+              <div className="bg-white border border-[#E2E5E2] p-12 text-center">
+                <p className="font-serif text-xl text-[#121614] mb-1">
+                  No contact inquiries in this view
+                </p>
+                <p className="text-xs text-[#525C57]">
+                  Messages submitted from the Contact page will appear here in real time.
+                </p>
+              </div>
+            ) : (
+              filteredContacts.map((inq) => (
+                <div
+                  key={inq.id}
+                  className="bg-white border border-[#E2E5E2] p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+                >
+                  <div className="lg:col-span-4 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#525C57]">
+                      <span
+                        className={
+                          inq.status === 'resolved'
+                            ? 'text-[#115E46] font-semibold'
+                            : inq.status === 'in_progress'
+                            ? 'text-[#9A5B13] font-semibold'
+                            : 'text-[#121614] font-semibold'
+                        }
+                      >
+                        {inq.status.replace('_', ' ').toUpperCase()}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">{inq.id}</span>
+                    </div>
+                    <h3 className="font-serif text-xl font-semibold text-[#121614]">{inq.name}</h3>
+                    <p className="text-xs text-[#3C4540]">
+                      {inq.email}
+                      {inq.phone ? ` · ${inq.phone}` : ''}
+                      {inq.instagramHandle ? ` · ${inq.instagramHandle}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="lg:col-span-4 space-y-1.5 text-xs text-[#3C4540]">
+                    <p className="font-semibold text-sm text-[#121614]">{inq.topic}</p>
+                    <p className="text-xs text-[#525C57] leading-relaxed whitespace-pre-line">
+                      {inq.message}
+                    </p>
+                  </div>
+
+                  <div className="lg:col-span-4 space-y-3">
+                    <input
+                      type="text"
+                      maxLength={FIELD_LIMITS.notesMax}
+                      value={contactNoteDrafts[inq.id] ?? inq.adminNotes ?? ''}
+                      onChange={(e) =>
+                        setContactNoteDrafts({ ...contactNoteDrafts, [inq.id]: e.target.value })
+                      }
+                      placeholder="Add internal follow-up note..."
+                      className="w-full px-3 py-2 text-xs border border-[#DCE0DC] focus:outline-none focus:border-[#115E46]"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {inq.status !== 'in_progress' && inq.status !== 'resolved' && (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === inq.id}
+                          onClick={() => handleContactUpdate(inq, 'in_progress')}
+                          className="px-3.5 py-2 text-xs font-semibold border border-[#DCE0DC] text-[#9A5B13] hover:bg-[#FFFBEB] disabled:opacity-50"
+                        >
+                          Mark In Progress
+                        </button>
+                      )}
+                      {inq.status !== 'resolved' && (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === inq.id}
+                          onClick={() => handleContactUpdate(inq, 'resolved')}
+                          className="px-4 py-2 text-xs font-semibold bg-[#115E46] text-white hover:bg-[#0C4735] inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Mark Resolved</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={actionBusyId === inq.id}
+                        onClick={() => handleContactUpdate(inq, inq.status)}
+                        className="px-3.5 py-2 text-xs font-semibold border border-[#DCE0DC] text-[#121614] hover:bg-[#F2F3F1] disabled:opacity-50"
+                      >
+                        Save Note
+                      </button>
+
+                      {confirmDeleteContactId === inq.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={actionBusyId === inq.id}
+                            onClick={() => handleDeleteContact(inq.id)}
+                            className="px-3 py-2 text-xs font-semibold bg-[#9F2A2A] text-white"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteContactId(null)}
+                            className="px-2 py-2 text-xs text-[#525C57]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteContactId(inq.id)}
+                          aria-label={`Delete inquiry from ${inq.name}`}
+                          className="p-2 text-[#7A847E] hover:text-[#9F2A2A]"
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>

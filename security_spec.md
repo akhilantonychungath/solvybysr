@@ -17,6 +17,9 @@
    - Users cannot list the `/users` collection; no `role` or `isAdmin` field is permitted in `/users/{userId}` payloads.
 4. **Admin Registry (`/admins/{adminId}`)**:
    - Only the verified bootstrap admin (`akhilantonychungath@gmail.com`, `email_verified == true`) may create or revoke admin records.
+5. **Contact Inquiries (`/contacts/{contactId}`)**:
+   - Visitors and signed-in travelers may create validated inquiries with initial `status == 'new'`, no `adminNotes`, and server timestamps (`request.time`).
+   - Inquiry PII (`email`, `phone`, `message`) is strictly readable, updatable (`status`, `adminNotes`, `updatedAt`), and deletable only by verified admins (`akhilantonychungath@gmail.com` or `/admins/{uid}`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 

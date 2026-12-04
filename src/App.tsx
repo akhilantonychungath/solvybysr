@@ -28,6 +28,7 @@ import { Navbar } from './components/Navbar';
 import { HomePage } from './components/HomePage';
 import { TourCatalogSection } from './components/TourCatalogSection';
 import { AboutSuryaPage } from './components/AboutSuryaPage';
+import { ContactPage } from './components/ContactPage';
 import { AuthPortalPage } from './components/AuthPortalPage';
 import { UserBookingsPage } from './components/UserBookingsPage';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
@@ -37,6 +38,7 @@ import {
   ADMIN_EMAIL,
   type AppView,
   type Booking,
+  type ContactInquiry,
   type Tour,
   type UserProfile,
 } from './types';
@@ -51,6 +53,8 @@ function SolvyaAppContent() {
 
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
   const [adminBookings, setAdminBookings] = useState<Booking[]>([]);
+  const [adminContacts, setAdminContacts] = useState<ContactInquiry[]>([]);
+  const [contactsError, setContactsError] = useState<string | null>(null);
   const [bookingsLoading, setBookingsLoading] = useState(false);
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -133,6 +137,8 @@ function SolvyaAppContent() {
       setUserProfile(null);
       setUserBookings([]);
       setAdminBookings([]);
+      setAdminContacts([]);
+      setContactsError(null);
       return;
     }
 
@@ -173,6 +179,7 @@ function SolvyaAppContent() {
     );
 
     let unsubAdminBookings: (() => void) | undefined;
+    let unsubAdminContacts: (() => void) | undefined;
     if (isAdmin) {
       unsubAdminBookings = onSnapshot(
         collection(db, 'bookings'),
@@ -190,14 +197,40 @@ function SolvyaAppContent() {
           handleFirestoreError(error, OperationType.LIST, 'bookings');
         }
       );
+
+      unsubAdminContacts = onSnapshot(
+        collection(db, 'contacts'),
+        (snapshot) => {
+          const list: ContactInquiry[] = snapshot.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<ContactInquiry, 'id'>) }))
+            .sort((a, b) => {
+              const ta = a.createdAt?.toMillis?.() ?? 0;
+              const tb = b.createdAt?.toMillis?.() ?? 0;
+              return tb - ta;
+            });
+          setAdminContacts(list);
+          setContactsError(null);
+        },
+        (error) => {
+          console.error('Contacts listener error:', error);
+          setContactsError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load /contacts from Firestore. Publish the updated firestore.rules in Firebase Console.'
+          );
+        }
+      );
     } else {
       setAdminBookings([]);
+      setAdminContacts([]);
+      setContactsError(null);
     }
 
     return () => {
       unsubProfile();
       unsubUserBookings();
       if (unsubAdminBookings) unsubAdminBookings();
+      if (unsubAdminContacts) unsubAdminContacts();
     };
   }, [authReady, user, isAdmin]);
 
@@ -267,6 +300,10 @@ function SolvyaAppContent() {
 
         {activeView === 'about' && <AboutSuryaPage onNavigate={setActiveView} />}
 
+        {activeView === 'contact' && (
+          <ContactPage user={user} userProfile={userProfile} onNavigate={setActiveView} />
+        )}
+
         {activeView === 'login' && (
           <AuthPortalPage
             user={user}
@@ -296,6 +333,8 @@ function SolvyaAppContent() {
             tours={displayTours}
             liveToursCount={liveTours.length}
             bookings={adminBookings}
+            contacts={adminContacts}
+            contactsError={contactsError}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
             onSeedStarterTours={seedStarterTours}

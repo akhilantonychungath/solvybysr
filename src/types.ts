@@ -3,7 +3,8 @@ import type { Timestamp } from 'firebase/firestore';
 export type TourCategory = 'group_tour' | 'stranger_trip';
 export type TourStatus = 'open' | 'filling_fast' | 'sold_out' | 'archived';
 export type BookingStatus = 'pending' | 'confirmed' | 'cancelled';
-export type AppView = 'home' | 'trips' | 'about' | 'bookings' | 'admin' | 'login';
+export type ContactStatus = 'new' | 'in_progress' | 'resolved';
+export type AppView = 'home' | 'trips' | 'about' | 'contact' | 'bookings' | 'admin' | 'login';
 
 export interface Tour {
   id: string;
@@ -80,6 +81,21 @@ export interface UserProfile {
   updatedAt?: Timestamp | null;
 }
 
+export interface ContactInquiry {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  instagramHandle?: string;
+  topic: string;
+  message: string;
+  userId?: string;
+  adminNotes?: string;
+  status: ContactStatus;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export const ADMIN_EMAIL = 'akhilantonychungath@gmail.com';
 
 // Verbatim validation boundaries synchronized with firebase-blueprint.json & firestore.rules
@@ -111,6 +127,14 @@ export const FIELD_LIMITS = {
   notesMax: 500,
   guestsMin: 1,
   guestsMax: 10,
+  contactNameMin: 2,
+  contactNameMax: 100,
+  contactEmailMax: 160,
+  contactPhoneMax: 24,
+  contactTopicMin: 2,
+  contactTopicMax: 80,
+  contactMessageMin: 10,
+  contactMessageMax: 1500,
   datePattern: /^\d{4}-\d{2}-\d{2}$/,
   idPattern: /^[a-zA-Z0-9_-]+$/,
 } as const;

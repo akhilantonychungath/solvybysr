@@ -15,6 +15,7 @@ const NAV_ITEMS: { id: AppView; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'trips', label: 'Upcoming Trips' },
   { id: 'about', label: 'About Surya' },
+  { id: 'contact', label: 'Contact' },
   { id: 'bookings', label: 'My Bookings' },
   { id: 'admin', label: 'Admin' },
 ];
@@ -42,8 +43,8 @@ export function Navbar({ activeView, onNavigate, user, isAdmin, onOpenAuth }: Na
           Travel with Solvya
         </button>
 
-        {/* Zone 2: 5 concise single-line text links */}
-        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-8">
+        {/* Zone 2: Concise single-line text links */}
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-7">
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
             return (
