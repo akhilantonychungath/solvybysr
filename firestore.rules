@@ -1,0 +1,302 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email == 'akhilantonychungath@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 180));
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+
+    function isValidTour(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'destination', 'departureCity',
+          'startDate', 'endDate', 'durationLabel', 'priceInr',
+          'maxSpots', 'spotsBooked', 'imageUrl', 'summary',
+          'highlights', 'inclusions', 'status', 'featured',
+          'isPublished', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'destination', 'departureCity',
+          'startDate', 'endDate', 'durationLabel', 'priceInr',
+          'maxSpots', 'spotsBooked', 'imageUrl', 'summary',
+          'highlights', 'inclusions', 'status', 'featured',
+          'isPublished', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.category in ['group_tour', 'stranger_trip'] &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 100 &&
+        data.departureCity is string && data.departureCity.size() >= 2 && data.departureCity.size() <= 80 &&
+        isValidDateString(data.startDate) &&
+        isValidDateString(data.endDate) &&
+        data.durationLabel is string && data.durationLabel.size() >= 2 && data.durationLabel.size() <= 40 &&
+        data.priceInr is number && data.priceInr >= 500 && data.priceInr <= 500000 &&
+        data.maxSpots is number && data.maxSpots >= 1 && data.maxSpots <= 200 &&
+        data.spotsBooked is number && data.spotsBooked >= 0 && data.spotsBooked <= data.maxSpots &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500 &&
+        data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 600 &&
+        isValidStringArray(data.highlights, 8) &&
+        isValidStringArray(data.inclusions, 10) &&
+        data.status in ['open', 'filling_fast', 'sold_out', 'archived'] &&
+        data.featured is bool &&
+        data.isPublished is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'tourId', 'tourTitle', 'tourStartDate', 'tourCategory',
+          'userId', 'travelerName', 'travelerEmail', 'travelerPhone',
+          'guestsCount', 'totalPriceInr', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tourId', 'tourTitle', 'tourStartDate', 'tourCategory',
+          'userId', 'travelerName', 'travelerEmail', 'travelerPhone',
+          'instagramHandle', 'guestsCount', 'totalPriceInr', 'notes',
+          'adminNotes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.tourId) &&
+        data.tourTitle is string && data.tourTitle.size() >= 3 && data.tourTitle.size() <= 120 &&
+        isValidDateString(data.tourStartDate) &&
+        data.tourCategory in ['group_tour', 'stranger_trip'] &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.travelerName is string && data.travelerName.size() >= 2 && data.travelerName.size() <= 100 &&
+        data.travelerEmail is string && data.travelerEmail.size() >= 5 && data.travelerEmail.size() <= 160 &&
+        data.travelerPhone is string && data.travelerPhone.size() >= 7 && data.travelerPhone.size() <= 24 &&
+        (!('instagramHandle' in data) || (data.instagramHandle is string && data.instagramHandle.size() <= 60)) &&
+        data.guestsCount is number && data.guestsCount >= 1 && data.guestsCount <= 10 &&
+        data.totalPriceInr is number && data.totalPriceInr >= 500 && data.totalPriceInr <= 5000000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500)) &&
+        data.status in ['pending', 'confirmed', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'instagramHandle', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        (!('instagramHandle' in data) || (data.instagramHandle is string && data.instagramHandle.size() <= 60)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function getParentTour(tourId) {
+      return get(/databases/$(database)/documents/tours/$(tourId)).data;
+    }
+
+    // =========================================================================
+    // Collection: /tours/{tourId}
+    // =========================================================================
+
+    match /tours/{tourId} {
+      // Public visitors can read/list published tours; admins can read/list all tours
+      allow get: if isValidId(tourId) && (
+        existing().isPublished == true || isAdmin()
+      );
+
+      allow list: if existing().isPublished == true || isBootstrapAdmin();
+
+      // Strictly admin-only mutations with full schema and temporal validation
+      allow create: if isVerifiedUser() &&
+        isValidId(tourId) &&
+        isValidTour(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(tourId) &&
+        isValidTour(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'destination', 'departureCity',
+          'startDate', 'endDate', 'durationLabel', 'priceInr',
+          'maxSpots', 'spotsBooked', 'imageUrl', 'summary',
+          'highlights', 'inclusions', 'status', 'featured',
+          'isPublished', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(tourId) &&
+        isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /bookings/{bookingId}
+    // =========================================================================
+
+    match /bookings/{bookingId} {
+      // Strict PII isolation: only the owning traveler or admin can read
+      allow get: if isSignedIn() &&
+        isValidId(bookingId) &&
+        (existing().userId == request.auth.uid || isAdmin());
+
+      // Secure list query: forces client to filter by userId unless bootstrap admin
+      allow list: if isSignedIn() &&
+        (existing().userId == request.auth.uid || isBootstrapAdmin());
+
+      // Verified travelers can create pending bookings only for existing open/filling_fast tours
+      // with verified total price and remaining capacity
+      allow create: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        !('adminNotes' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/tours/$(incoming().tourId)) &&
+        getParentTour(incoming().tourId).isPublished == true &&
+        getParentTour(incoming().tourId).status in ['open', 'filling_fast'] &&
+        incoming().totalPriceInr == getParentTour(incoming().tourId).priceInr * incoming().guestsCount &&
+        getParentTour(incoming().tourId).spotsBooked + incoming().guestsCount <= getParentTour(incoming().tourId).maxSpots;
+
+      // Action-based update with mandatory validation blueprint and terminal state locking
+      allow update: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().tourId == existing().tourId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Admin manages booking status or adminNotes
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+          ) ||
+          // Action 2: Owner cancels a non-cancelled booking (terminal state locked once cancelled)
+          (
+            existing().userId == request.auth.uid &&
+            existing().status != 'cancelled' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId}
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isSignedIn() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list: if isBootstrapAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        (request.auth.uid == userId || isAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'instagramHandle', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /admins/{adminId}
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() &&
+        isValidId(adminId) &&
+        (request.auth.uid == adminId || isBootstrapAdmin());
+
+      allow list: if isBootstrapAdmin();
+
+      allow create: if isBootstrapAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isBootstrapAdmin() &&
+        isValidId(adminId);
+    }
+  }
+}

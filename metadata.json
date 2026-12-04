@@ -1,0 +1,6 @@
+{
+  "name": "Travel with Solvya",
+  "description": "Curated Group Tours, Stranger Trips, and lifestyle experiences by Solvya LLP, led by Founder & CEO Surya Ravindran.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
