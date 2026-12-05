@@ -37,11 +37,7 @@ export function AuthPortalPage({
         onNavigate('bookings');
       }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in was cancelled or blocked. Please try again.'
-      );
+      setErrorMsg(formatAuthError(err));
     } finally {
       setLoadingRole(null);
     }

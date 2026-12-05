@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Lock, X } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, formatAuthError, handleFirestoreError, OperationType } from '../firebase';
 import {
   ADMIN_EMAIL,
   FIELD_LIMITS,
@@ -65,7 +65,7 @@ export function BookingModal({
     try {
       await onSignIn();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to sign in right now.');
+      setErrorMsg(formatAuthError(err));
     } finally {
       setAuthLoading(false);
     }

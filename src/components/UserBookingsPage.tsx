@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, LogOut, Save, Users } from 'lucide-react';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, formatAuthError, handleFirestoreError, OperationType } from '../firebase';
 import {
   FIELD_LIMITS,
   formatInr,
@@ -43,6 +43,7 @@ export function UserBookingsPage({
   const [profileSaved, setProfileSaved] = useState(false);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,12 +134,28 @@ export function UserBookingsPage({
           <p className="text-sm text-[#525C57] leading-relaxed mb-8">
             Access your Group Tour and Stranger Trip reservations, track confirmation status from Solvya LLP, and save your WhatsApp contact preferences.
           </p>
+          {feedbackError && (
+            <div className="mb-6 p-4 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#9F2A2A] text-left">
+              {feedbackError}
+            </div>
+          )}
           <button
             type="button"
-            onClick={onSignIn}
-            className="px-7 py-3.5 text-xs font-semibold bg-[#115E46] text-white hover:bg-[#0C4735] transition-colors"
+            disabled={signingIn}
+            onClick={async () => {
+              setFeedbackError(null);
+              setSigningIn(true);
+              try {
+                await onSignIn();
+              } catch (err) {
+                setFeedbackError(formatAuthError(err));
+              } finally {
+                setSigningIn(false);
+              }
+            }}
+            className="px-7 py-3.5 text-xs font-semibold bg-[#115E46] text-white hover:bg-[#0C4735] transition-colors disabled:opacity-50"
           >
-            Sign In with Google
+            {signingIn ? 'Connecting Google Account...' : 'Sign In with Google'}
           </button>
         </div>
       </section>

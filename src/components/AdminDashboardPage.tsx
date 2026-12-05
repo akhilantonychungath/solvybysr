@@ -566,8 +566,19 @@ export function AdminDashboardPage({
 
           <button
             type="button"
-            onClick={onSignIn}
-            className="w-full py-3 text-xs font-semibold border border-white/25 text-white hover:bg-white/10 transition-colors"
+            disabled={loginBusy}
+            onClick={async () => {
+              setLoginError(null);
+              setLoginBusy(true);
+              try {
+                await onSignIn();
+              } catch (err) {
+                setLoginError(formatAuthError(err));
+              } finally {
+                setLoginBusy(false);
+              }
+            }}
+            className="w-full py-3 text-xs font-semibold border border-white/25 text-white hover:bg-white/10 transition-colors disabled:opacity-50"
           >
             Sign In as Admin with Google
           </button>

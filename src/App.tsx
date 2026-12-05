@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
+  completeRedirectSignIn,
   db,
   handleFirestoreError,
   OperationType,
@@ -69,8 +70,11 @@ function SolvyaAppContent() {
   );
   const isAdmin = isBootstrapAdmin || isDelegatedAdmin;
 
-  // 1. Firebase Auth state listener
+  // 1. Firebase Auth state listener (+ redirect fallback completion)
   useEffect(() => {
+    void completeRedirectSignIn().catch((err) => {
+      console.error('Redirect sign-in error:', err);
+    });
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setIsDelegatedAdmin(false);

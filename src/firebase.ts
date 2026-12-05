@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
@@ -69,7 +71,23 @@ export function handleFirestoreError(
 }
 
 export async function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('auth/popup-blocked') ||
+      msg.includes('auth/operation-not-supported-in-this-environment')
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function completeRedirectSignIn() {
+  return getRedirectResult(auth);
 }
 
 export async function signInWithEmail(email: string, password: string) {
@@ -82,8 +100,18 @@ export async function signOutUser() {
 
 export function formatAuthError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  if (msg.includes('auth/unauthorized-domain')) {
+    return `Google Sign-In is blocked on "${host}". Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains (project level-bulwark-g4cnq).`;
+  }
+  if (msg.includes('auth/popup-closed-by-user') || msg.includes('auth/cancelled-popup-request')) {
+    return 'Google Sign-In popup was closed before completing login. Please try again.';
+  }
+  if (msg.includes('auth/popup-blocked')) {
+    return 'Browser blocked the Google Sign-In popup. Please allow popups for this site and try again.';
+  }
   if (msg.includes('auth/operation-not-allowed')) {
-    return 'Email/Password sign-in is disabled in Firebase Console (project level-bulwark-g4cnq). Enable it under Authentication -> Sign-in method, and create suryaadmin@travelwithsolvya.com under Users.';
+    return 'Sign-in provider is disabled in Firebase Console (project level-bulwark-g4cnq). Check Authentication -> Sign-in method.';
   }
   if (
     msg.includes('auth/invalid-credential') ||
