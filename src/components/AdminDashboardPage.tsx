@@ -4,10 +4,12 @@ import {
   Database,
   Edit3,
   ExternalLink,
+  KeyRound,
   LogOut,
   Plus,
   ShieldAlert,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -23,7 +25,9 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { TOUR_COVER_PRESETS } from '../data/starterTours';
 import { SafeImage } from './SafeImage';
 import {
+  ADMIN_ALIAS_EMAIL,
   ADMIN_EMAIL,
+  ADMIN_USERNAME,
   FIELD_LIMITS,
   formatDateRange,
   formatInr,
@@ -40,12 +44,14 @@ import {
 interface AdminDashboardPageProps {
   user: User | null;
   isAdmin: boolean;
+  isBootstrapAdmin: boolean;
   tours: Tour[];
   liveToursCount: number;
   bookings: Booking[];
   contacts: ContactInquiry[];
   contactsError: string | null;
   onSignIn: () => Promise<void>;
+  onAdminIdSignIn: (identifier: string, password: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onSeedStarterTours: () => Promise<void>;
   onNavigate: (view: AppView) => void;
@@ -80,12 +86,14 @@ const EMPTY_TOUR_FORM: TourFormData = {
 export function AdminDashboardPage({
   user,
   isAdmin,
+  isBootstrapAdmin,
   tours,
   liveToursCount,
   bookings,
   contacts,
   contactsError,
   onSignIn,
+  onAdminIdSignIn,
   onSignOut,
   onSeedStarterTours,
   onNavigate,
@@ -95,6 +103,14 @@ export function AdminDashboardPage({
   const [contactFilter, setContactFilter] = useState<'all' | ContactStatus>('all');
   const [editingTourId, setEditingTourId] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
+  const [showAdminGrant, setShowAdminGrant] = useState(false);
+  const [grantUid, setGrantUid] = useState('');
+  const [grantEmail, setGrantEmail] = useState(ADMIN_ALIAS_EMAIL);
+  const [grantSaving, setGrantSaving] = useState(false);
+  const [loginUserId, setLoginUserId] = useState(ADMIN_USERNAME);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [formData, setFormData] = useState<TourFormData>(EMPTY_TOUR_FORM);
   const [highlightsText, setHighlightsText] = useState(EMPTY_TOUR_FORM.highlights.join('\n'));
   const [inclusionsText, setInclusionsText] = useState(EMPTY_TOUR_FORM.inclusions.join('\n'));
@@ -425,24 +441,137 @@ export function AdminDashboardPage({
     }
   };
 
+  const handleAdminGateLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    if (!loginUserId.trim() || !loginPassword) {
+      setLoginError('Please enter both Admin User ID and Password.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await onAdminIdSignIn(loginUserId, loginPassword);
+      setLoginPassword('');
+    } catch (err) {
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : 'Invalid credentials or Email/Password provider is not enabled in Firebase Console.'
+      );
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleGrantAdminAccess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isBootstrapAdmin) return;
+    const cleanUid = grantUid.trim();
+    const cleanEmail = grantEmail.trim();
+    if (!FIELD_LIMITS.idPattern.test(cleanUid)) {
+      setBannerMsg({ type: 'error', text: 'Enter a valid Firebase Auth UID (letters, numbers, - or _).' });
+      return;
+    }
+    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+      setBannerMsg({ type: 'error', text: 'Enter a valid email address for the admin record.' });
+      return;
+    }
+    setGrantSaving(true);
+    setBannerMsg(null);
+    try {
+      await setDoc(doc(db, 'admins', cleanUid), {
+        email: cleanEmail,
+        createdAt: serverTimestamp(),
+      });
+      setGrantUid('');
+      setShowAdminGrant(false);
+      setBannerMsg({
+        type: 'success',
+        text: `Authorized admin UID ${cleanUid} (${cleanEmail}) in Firestore /admins.`,
+      });
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `admins/${cleanUid}`);
+      } catch {
+        setBannerMsg({
+          type: 'error',
+          text: 'Could not authorize admin UID. Ensure you are signed in as the bootstrap admin.',
+        });
+      }
+    } finally {
+      setGrantSaving(false);
+    }
+  };
+
   // Unauthenticated Gate
   if (!user) {
     return (
       <section className="w-full min-h-[76vh] bg-[#0D1110] text-white py-20">
-        <div className="max-w-xl mx-auto px-5 text-center">
-          <p className="text-xs font-medium tracking-wider text-[#D8C298] mb-3">
-            Admin Console · Solvya LLP
-          </p>
-          <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-white mb-4">
-            Admin Authentication Required
-          </h1>
-          <p className="text-sm text-white/75 leading-relaxed mb-8">
-            Sign in with the linked Firebase Admin Google account (<span className="font-mono text-[#D8C298]">{ADMIN_EMAIL}</span>) to edit Upcoming Group Tours &amp; Stranger Trips and manage traveler bookings.
-          </p>
+        <div className="max-w-md mx-auto px-5">
+          <div className="text-center mb-8">
+            <p className="text-xs font-medium tracking-wider text-[#D8C298] mb-3">
+              Admin Console · Solvya LLP
+            </p>
+            <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-white mb-3">
+              Admin Authentication
+            </h1>
+            <p className="text-sm text-white/75 leading-relaxed">
+              Sign in with Admin User ID (<span className="font-mono text-[#D8C298]">{ADMIN_USERNAME}</span>) or the verified Google admin account (<span className="font-mono text-[#D8C298]">{ADMIN_EMAIL}</span>).
+            </p>
+          </div>
+
+          {loginError && (
+            <div className="mb-5 p-3.5 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#9F2A2A]">
+              {loginError}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleAdminGateLogin}
+            className="bg-[#161B19] border border-white/15 p-6 space-y-4 mb-4"
+          >
+            <div>
+              <label htmlFor="gate-admin-id" className="block text-xs font-medium text-white/80 mb-1.5">
+                Admin User ID
+              </label>
+              <input
+                id="gate-admin-id"
+                type="text"
+                autoComplete="username"
+                value={loginUserId}
+                onChange={(e) => setLoginUserId(e.target.value)}
+                placeholder={ADMIN_USERNAME}
+                className="w-full px-3.5 py-2.5 text-sm bg-[#0D1110] border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:border-[#D8C298]"
+              />
+            </div>
+            <div>
+              <label htmlFor="gate-admin-pw" className="block text-xs font-medium text-white/80 mb-1.5">
+                Password
+              </label>
+              <input
+                id="gate-admin-pw"
+                type="password"
+                autoComplete="current-password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter admin password"
+                className="w-full px-3.5 py-2.5 text-sm bg-[#0D1110] border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:border-[#D8C298]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loginBusy}
+              className="w-full py-3 text-xs font-semibold bg-[#B8965A] text-[#0D1110] hover:bg-[#CCA96A] transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{loginBusy ? 'Signing In...' : 'Sign In with Admin User ID'}</span>
+            </button>
+          </form>
+
           <button
             type="button"
             onClick={onSignIn}
-            className="px-7 py-3.5 text-xs font-semibold bg-[#B8965A] text-[#0D1110] hover:bg-[#CCA96A] transition-colors"
+            className="w-full py-3 text-xs font-semibold border border-white/25 text-white hover:bg-white/10 transition-colors"
           >
             Sign In as Admin with Google
           </button>
@@ -463,9 +592,12 @@ export function AdminDashboardPage({
           <p className="text-sm text-[#525C57] leading-relaxed mb-2">
             You are signed in as <strong className="font-mono text-[#121614]">{user.email}</strong>.
           </p>
+          <p className="text-xs font-mono text-[#525C57] bg-[#F7F8F7] border border-[#E2E5E2] px-3 py-2 mb-4 select-all">
+            Firebase UID: {user.uid}
+          </p>
           <p className="text-sm text-[#525C57] leading-relaxed mb-8">
-            Tour editing and booking approvals are strictly authorized for{' '}
-            <strong className="font-mono text-[#115E46]">{ADMIN_EMAIL}</strong>.
+            Admin permissions require{' '}
+            <strong className="font-mono text-[#115E46]">{ADMIN_EMAIL}</strong> or authorization of this UID in Firestore <code className="font-mono">/admins/{user.uid}</code>.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <button
@@ -479,11 +611,10 @@ export function AdminDashboardPage({
               type="button"
               onClick={async () => {
                 await onSignOut();
-                await onSignIn();
               }}
               className="px-5 py-2.5 text-xs font-semibold border border-[#DCE0DC] text-[#121614] hover:bg-[#F2F3F1]"
             >
-              Switch Google Account
+              Sign Out &amp; Switch Account
             </button>
           </div>
         </div>
@@ -506,6 +637,16 @@ export function AdminDashboardPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {isBootstrapAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowAdminGrant((prev) => !prev)}
+                className="px-4 py-2.5 text-xs font-medium border border-white/25 text-white hover:bg-white/10 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Authorize Admin UID</span>
+              </button>
+            )}
             <a
               href="https://console.firebase.google.com/project/level-bulwark-g4cnq/firestore"
               target="_blank"
@@ -581,6 +722,68 @@ export function AdminDashboardPage({
       </div>
 
       <div className="w-full max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 pt-8">
+        {showAdminGrant && isBootstrapAdmin && (
+          <form
+            onSubmit={handleGrantAdminAccess}
+            className="mb-6 bg-white border border-[#121614] p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-[#115E46]">
+                  Bootstrap Admin Action · /admins/&#123;uid&#125;
+                </p>
+                <h2 className="font-serif text-xl font-semibold text-[#121614]">
+                  Authorize Admin User ID ({ADMIN_USERNAME})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdminGrant(false)}
+                className="p-1.5 text-[#525C57] hover:bg-[#F2F3F1]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#525C57]">
+              Create <code className="font-mono">{ADMIN_ALIAS_EMAIL}</code> in Firebase Console → Authentication → Users, then paste its User UID below to grant Admin Console access.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <div>
+                <label className="block text-xs font-semibold text-[#121614] mb-1">
+                  Firebase Auth UID *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={grantUid}
+                  onChange={(e) => setGrantUid(e.target.value)}
+                  placeholder="Paste UID from Firebase Auth"
+                  className="w-full px-3 py-2 text-xs font-mono border border-[#DCE0DC] focus:outline-none focus:border-[#115E46]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#121614] mb-1">
+                  Account Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={grantEmail}
+                  onChange={(e) => setGrantEmail(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-[#DCE0DC] focus:outline-none focus:border-[#115E46]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={grantSaving}
+                className="px-5 py-2.5 text-xs font-semibold bg-[#115E46] text-white hover:bg-[#0C4735] disabled:opacity-50"
+              >
+                {grantSaving ? 'Authorizing...' : 'Grant Admin Access'}
+              </button>
+            </div>
+          </form>
+        )}
+
         {bannerMsg && (
           <div
             className={`mb-6 p-4 text-xs border flex items-center justify-between ${

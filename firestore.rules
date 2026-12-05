@@ -38,7 +38,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrapAdmin() || (
-        isVerifiedUser() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -176,18 +176,17 @@ service cloud.firestore {
         existing().isPublished == true || isAdmin()
       );
 
-      allow list: if existing().isPublished == true || isBootstrapAdmin();
+      allow list: if existing().isPublished == true || isAdmin();
 
       // Strictly admin-only mutations with full schema and temporal validation
-      allow create: if isVerifiedUser() &&
+      allow create: if isAdmin() &&
         isValidId(tourId) &&
         isValidTour(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        isAdmin();
+        incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isAdmin() &&
         isValidId(tourId) &&
         isValidTour(incoming()) &&
         incoming().createdBy == existing().createdBy &&
@@ -199,12 +198,10 @@ service cloud.firestore {
           'maxSpots', 'spotsBooked', 'imageUrl', 'summary',
           'highlights', 'inclusions', 'status', 'featured',
           'isPublished', 'updatedAt'
-        ]) &&
-        isAdmin();
+        ]);
 
-      allow delete: if isVerifiedUser() &&
-        isValidId(tourId) &&
-        isAdmin();
+      allow delete: if isAdmin() &&
+        isValidId(tourId);
     }
 
     // =========================================================================
@@ -217,9 +214,9 @@ service cloud.firestore {
         isValidId(bookingId) &&
         (existing().userId == request.auth.uid || isAdmin());
 
-      // Secure list query: forces client to filter by userId unless bootstrap admin
+      // Secure list query: forces client to filter by userId unless admin
       allow list: if isSignedIn() &&
-        (existing().userId == request.auth.uid || isBootstrapAdmin());
+        (existing().userId == request.auth.uid || isAdmin());
 
       // Verified travelers can create pending bookings only for existing open/filling_fast tours
       // with verified total price and remaining capacity
@@ -238,7 +235,7 @@ service cloud.firestore {
         getParentTour(incoming().tourId).spotsBooked + incoming().guestsCount <= getParentTour(incoming().tourId).maxSpots;
 
       // Action-based update with mandatory validation blueprint and terminal state locking
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(bookingId) &&
         isValidBooking(incoming()) &&
         incoming().tourId == existing().tourId &&
@@ -252,6 +249,7 @@ service cloud.firestore {
           ) ||
           // Action 2: Owner cancels a non-cancelled booking (terminal state locked once cancelled)
           (
+            isVerifiedUser() &&
             existing().userId == request.auth.uid &&
             existing().status != 'cancelled' &&
             incoming().status == 'cancelled' &&
@@ -259,9 +257,8 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser() &&
-        isValidId(bookingId) &&
-        isAdmin();
+      allow delete: if isAdmin() &&
+        isValidId(bookingId);
     }
 
     // =========================================================================
@@ -326,7 +323,7 @@ service cloud.firestore {
       // Strict PII isolation: only verified admins can read or triage inquiries
       allow get: if isValidId(contactId) && isAdmin();
 
-      allow list: if isBootstrapAdmin();
+      allow list: if isAdmin();
 
       // Visitors and signed-in travelers can submit validated contact inquiries
       allow create: if isValidId(contactId) &&
@@ -337,10 +334,9 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser() &&
+      allow update: if isAdmin() &&
         isValidId(contactId) &&
         isValidContactInquiry(incoming()) &&
-        isAdmin() &&
         incoming().name == existing().name &&
         incoming().email == existing().email &&
         incoming().topic == existing().topic &&
@@ -349,9 +345,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
 
-      allow delete: if isVerifiedUser() &&
-        isValidId(contactId) &&
-        isAdmin();
+      allow delete: if isAdmin() &&
+        isValidId(contactId);
     }
   }
 }

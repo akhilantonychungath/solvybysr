@@ -19,6 +19,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  signInWithEmail,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -36,6 +37,7 @@ import { BookingModal } from './components/BookingModal';
 import { Footer } from './components/Footer';
 import {
   ADMIN_EMAIL,
+  resolveAdminLoginEmail,
   type AppView,
   type Booking,
   type ContactInquiry,
@@ -58,21 +60,44 @@ function SolvyaAppContent() {
   const [bookingsLoading, setBookingsLoading] = useState(false);
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [isDelegatedAdmin, setIsDelegatedAdmin] = useState(false);
   const [bookingModalTour, setBookingModalTour] = useState<Tour | null>(null);
   const autoSeededRef = useRef(false);
 
-  const isAdmin = Boolean(
+  const isBootstrapAdmin = Boolean(
     user && user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
+  const isAdmin = isBootstrapAdmin || isDelegatedAdmin;
 
   // 1. Firebase Auth state listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      setIsDelegatedAdmin(false);
       setAuthReady(true);
     });
     return () => unsub();
   }, []);
+
+  // 1b. Check delegated /admins/{uid} authorization record
+  useEffect(() => {
+    if (!authReady || !user || isBootstrapAdmin) {
+      setIsDelegatedAdmin(false);
+      return;
+    }
+
+    const unsubAdminDoc = onSnapshot(
+      doc(db, 'admins', user.uid),
+      (snap) => {
+        setIsDelegatedAdmin(snap.exists());
+      },
+      () => {
+        setIsDelegatedAdmin(false);
+      }
+    );
+
+    return () => unsubAdminDoc();
+  }, [authReady, user, isBootstrapAdmin]);
 
   // 2. Real-time Firestore Tours Catalog listener
   useEffect(() => {
@@ -244,6 +269,11 @@ function SolvyaAppContent() {
     await signInWithGoogle();
   };
 
+  const handleAdminIdSignIn = async (identifier: string, password: string) => {
+    const mappedEmail = resolveAdminLoginEmail(identifier);
+    await signInWithEmail(mappedEmail, password);
+  };
+
   const handleSignOut = async () => {
     await signOutUser();
     if (activeView === 'admin' || activeView === 'bookings') {
@@ -309,6 +339,7 @@ function SolvyaAppContent() {
             user={user}
             isAdmin={isAdmin}
             onSignIn={handleSignIn}
+            onAdminIdSignIn={handleAdminIdSignIn}
             onSignOut={handleSignOut}
             onNavigate={setActiveView}
           />
@@ -330,12 +361,14 @@ function SolvyaAppContent() {
           <AdminDashboardPage
             user={user}
             isAdmin={isAdmin}
+            isBootstrapAdmin={isBootstrapAdmin}
             tours={displayTours}
             liveToursCount={liveTours.length}
             bookings={adminBookings}
             contacts={adminContacts}
             contactsError={contactsError}
             onSignIn={handleSignIn}
+            onAdminIdSignIn={handleAdminIdSignIn}
             onSignOut={handleSignOut}
             onSeedStarterTours={seedStarterTours}
             onNavigate={setActiveView}

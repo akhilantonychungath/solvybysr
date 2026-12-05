@@ -97,6 +97,16 @@ export interface ContactInquiry {
 }
 
 export const ADMIN_EMAIL = 'akhilantonychungath@gmail.com';
+export const ADMIN_USERNAME = 'suryaadmin';
+export const ADMIN_ALIAS_EMAIL = 'suryaadmin@travelwithsolvya.com';
+
+export function resolveAdminLoginEmail(identifier: string): string {
+  const cleaned = identifier.trim().toLowerCase();
+  if (cleaned === ADMIN_USERNAME) {
+    return ADMIN_ALIAS_EMAIL;
+  }
+  return identifier.trim();
+}
 
 // Verbatim validation boundaries synchronized with firebase-blueprint.json & firestore.rules
 export const FIELD_LIMITS = {

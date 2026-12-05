@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { ArrowRight, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, KeyRound, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { ADMIN_EMAIL, type AppView } from '../types';
+import { ADMIN_ALIAS_EMAIL, ADMIN_EMAIL, ADMIN_USERNAME, type AppView } from '../types';
 
 interface AuthPortalPageProps {
   user: User | null;
   isAdmin: boolean;
   onSignIn: () => Promise<void>;
+  onAdminIdSignIn: (identifier: string, password: string) => Promise<void>;
   onSignOut: () => Promise<void>;
   onNavigate: (view: AppView) => void;
 }
@@ -15,10 +16,13 @@ export function AuthPortalPage({
   user,
   isAdmin,
   onSignIn,
+  onAdminIdSignIn,
   onSignOut,
   onNavigate,
 }: AuthPortalPageProps) {
-  const [loadingRole, setLoadingRole] = useState<'user' | 'admin' | null>(null);
+  const [loadingRole, setLoadingRole] = useState<'user' | 'admin' | 'adminId' | null>(null);
+  const [adminUserId, setAdminUserId] = useState(ADMIN_USERNAME);
+  const [adminPassword, setAdminPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleLogin = async (role: 'user' | 'admin') => {
@@ -36,6 +40,29 @@ export function AuthPortalPage({
         err instanceof Error
           ? err.message
           : 'Google sign-in was cancelled or blocked. Please try again.'
+      );
+    } finally {
+      setLoadingRole(null);
+    }
+  };
+
+  const handleAdminCredentialSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!adminUserId.trim() || !adminPassword) {
+      setErrorMsg('Please enter both Admin User ID and Password.');
+      return;
+    }
+    setLoadingRole('adminId');
+    try {
+      await onAdminIdSignIn(adminUserId, adminPassword);
+      setAdminPassword('');
+      onNavigate('admin');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Invalid Admin User ID or Password. Ensure Email/Password auth is enabled in Firebase Console.'
       );
     } finally {
       setLoadingRole(null);
@@ -140,32 +167,78 @@ export function AuthPortalPage({
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white mb-4">
                 Admin Login
               </h2>
-              <p className="text-sm text-white/75 leading-relaxed mb-6">
-                Restricted management portal for Solvya LLP operations. Linked with the verified admin account{' '}
-                <span className="font-mono text-[#D8C298]">{ADMIN_EMAIL}</span> via Firebase security rules.
+              <p className="text-sm text-white/75 leading-relaxed mb-5">
+                Restricted management portal for Solvya LLP operations. Sign in with Admin User ID (
+                <span className="font-mono text-[#D8C298]">{ADMIN_USERNAME}</span>, linked to{' '}
+                <span className="font-mono text-white/80">{ADMIN_ALIAS_EMAIL}</span>) or verified Google admin{' '}
+                <span className="font-mono text-[#D8C298]">{ADMIN_EMAIL}</span>.
               </p>
-              <ul className="space-y-2.5 text-xs text-white/75 border-t border-white/15 pt-5 mb-8">
-                <li>01. Create, edit &amp; publish Upcoming Group Tours &amp; Stranger Trips</li>
-                <li>02. Update trip dates, pricing, seat limits, highlights &amp; inclusions</li>
-                <li>03. Review traveler booking requests &amp; confirm seats atomically</li>
-              </ul>
+
+              <form onSubmit={handleAdminCredentialSubmit} className="space-y-3 mb-6">
+                <div>
+                  <label
+                    htmlFor="portal-admin-id"
+                    className="block text-[11px] font-medium text-white/75 mb-1"
+                  >
+                    Admin User ID
+                  </label>
+                  <input
+                    id="portal-admin-id"
+                    type="text"
+                    autoComplete="username"
+                    value={adminUserId}
+                    onChange={(e) => setAdminUserId(e.target.value)}
+                    placeholder={ADMIN_USERNAME}
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#161B19] border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:border-[#D8C298]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="portal-admin-password"
+                    className="block text-[11px] font-medium text-white/75 mb-1"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="portal-admin-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Enter admin password"
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#161B19] border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:border-[#D8C298]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loadingRole !== null}
+                  className="w-full py-3 px-6 text-xs font-semibold tracking-wide bg-[#B8965A] text-[#0D1110] hover:bg-[#CCA96A] transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>
+                    {loadingRole === 'adminId' ? 'Signing In...' : 'Sign In with Admin User ID'}
+                  </span>
+                </button>
+              </form>
             </div>
 
-            <button
-              type="button"
-              disabled={loadingRole !== null}
-              onClick={() => handleLogin('admin')}
-              className="w-full py-3.5 px-6 text-xs font-semibold tracking-wide bg-[#B8965A] text-[#0D1110] hover:bg-[#CCA96A] transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
-            >
-              <span>
-                {loadingRole === 'admin'
-                  ? 'Verifying Admin Account...'
-                  : isAdmin
-                  ? 'Open Admin Command Center'
-                  : 'Sign In as Admin with Google'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="pt-4 border-t border-white/15">
+              <button
+                type="button"
+                disabled={loadingRole !== null}
+                onClick={() => handleLogin('admin')}
+                className="w-full py-3 px-6 text-xs font-semibold tracking-wide border border-white/25 text-white hover:bg-white/10 transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                <span>
+                  {loadingRole === 'admin'
+                    ? 'Verifying Admin Account...'
+                    : isAdmin
+                    ? 'Open Admin Command Center'
+                    : 'Sign In as Admin with Google'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
