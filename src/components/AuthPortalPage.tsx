@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, KeyRound, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { ADMIN_ALIAS_EMAIL, ADMIN_EMAIL, ADMIN_USERNAME, type AppView } from '../types';
+import { formatAuthError } from '../firebase';
 
 interface AuthPortalPageProps {
   user: User | null;
@@ -59,11 +60,7 @@ export function AuthPortalPage({
       setAdminPassword('');
       onNavigate('admin');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Invalid Admin User ID or Password. Ensure Email/Password auth is enabled in Firebase Console.'
-      );
+      setErrorMsg(formatAuthError(err));
     } finally {
       setLoadingRole(null);
     }

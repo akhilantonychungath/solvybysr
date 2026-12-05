@@ -21,7 +21,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, formatAuthError, handleFirestoreError, OperationType } from '../firebase';
 import { TOUR_COVER_PRESETS } from '../data/starterTours';
 import { SafeImage } from './SafeImage';
 import {
@@ -453,11 +453,7 @@ export function AdminDashboardPage({
       await onAdminIdSignIn(loginUserId, loginPassword);
       setLoginPassword('');
     } catch (err) {
-      setLoginError(
-        err instanceof Error
-          ? err.message
-          : 'Invalid credentials or Email/Password provider is not enabled in Firebase Console.'
-      );
+      setLoginError(formatAuthError(err));
     } finally {
       setLoginBusy(false);
     }

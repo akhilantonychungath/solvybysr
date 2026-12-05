@@ -80,6 +80,24 @@ export async function signOutUser() {
   return signOut(auth);
 }
 
+export function formatAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('auth/operation-not-allowed')) {
+    return 'Email/Password sign-in is disabled in Firebase Console (project level-bulwark-g4cnq). Enable it under Authentication -> Sign-in method, and create suryaadmin@travelwithsolvya.com under Users.';
+  }
+  if (
+    msg.includes('auth/invalid-credential') ||
+    msg.includes('auth/wrong-password') ||
+    msg.includes('auth/user-not-found')
+  ) {
+    return 'Invalid Admin User ID or Password. Make sure suryaadmin@travelwithsolvya.com exists in Firebase Authentication -> Users.';
+  }
+  if (msg.includes('auth/too-many-requests')) {
+    return 'Too many failed sign-in attempts. Please wait a moment and try again.';
+  }
+  return msg || 'Authentication failed. Please try again.';
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
